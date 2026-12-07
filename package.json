@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "screenshots": "playwright test -g 'shared trip'"
+    "screenshots": "playwright test -g 'shared trip'",
+    "preview": "node scripts/preview.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6",

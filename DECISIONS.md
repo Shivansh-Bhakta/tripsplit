@@ -1,3 +1,13 @@
-# Decisions
+# TripSplit implementation decisions
 
-Use private recovery links and independent per-device sessions. The shared invite only creates a new identity. Use the supplied GitHub repository. Production writes use PostgreSQL transactions through server-side Supabase RPC. Local integration tests run the same SQL with PGlite.
+- Production uses Next.js 15 on Vercel with service-role-only Supabase RPC access. PGlite runs the same SQL for integration tests and an optional persistent loopback preview. It requires no hosted credentials.
+- The shared invite has no lookup or identity-claim operation. The server always allocates a new member. Recovery and session credentials contain 32 independently generated random bytes. Database lookups use their SHA-256 hashes.
+- A recovery link can be exchanged several times until rotation. Server-side rotation and recovery serialize on the same trip row. Revocation covers the initial session and every recovered session. The initiating device receives a fresh session on self-rotation. Admin reissue leaves the admin signed in as themselves and records an activity entry without secret values.
+- Settings reveals the local device's retained secret on explicit request. A fresh device obtains it from the private link on recovery. PostgREST and the database only receive hashes. The Next.js recovery handler receives the fragment secret in its POST body and sets no-store responses.
+- Recovery-link rotation remains available after closing a trip. Closed trips freeze itinerary, people-management and expense mutations, while allowing settlement records and identity recovery. A backup admin can reissue the creator's lost link.
+- Expense dates use inclusive trip-local days. Existing shares are immutable snapshots until an explicit expense edit. Rejoining starts a new eligibility interval and leaves prior snapshots intact. Fixed costs count immediately, ordinary future costs on their expense date. Closing freezes the analysis date.
+- Bigints implement all accounting. Browser inputs and the network retain decimal strings. Charts convert computed totals for visual display. Equal-split ties use SHA-256 of stable IDs. The exact settlement solver uses at most 16 nonzero members with deterministic greedy matching beyond that threshold.
+- The two extra Rajasthan demo expenses are individually consumed. They exercise categories while preserving the three shared-expense net balances. Each visitor gets an independent transactionally created trip.
+- Place lookup requires an explicit button press. The public Nominatim policy prohibits autocomplete. Operators configure a contact, can replace the base URL and may leave the provider disabled. Generated tips receive a stop name only.
+- Four-second foreground revision polling keeps the server-only database boundary. Realtime broadcast is optional and was omitted. Edits use row versions. The settlement API also checks the trip revision before recording payment.
+- Use the source checkout outside OneDrive for development because ordinary Git writes were denied in the original empty workspace.

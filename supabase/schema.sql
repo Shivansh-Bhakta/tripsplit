@@ -169,7 +169,8 @@ declare a members;m members;tr trips;target uuid:=(p->>'id')::uuid;summary text;
  if op='promote' then update members set role='admin' where id=target;summary:='promoted '||m.name||' to admin';
  elsif op='leave' then
  if m.role='admin' and not exists(select from members where trip_id=t and id<>target and role='admin' and left_at is null) then raise exception 'LAST_ADMIN';end if;
- update members set left_at=greatest(coalesce((p->>'at')::timestamptz,now()),m.joined_at) where id=target;summary:='marked '||m.name||' as left';
+ if a.role='admin' and (p->>'at')::timestamptz < date_trunc('day',m.joined_at at time zone tr.timezone) at time zone tr.timezone then raise exception 'INVALID';end if;
+ update members set left_at=greatest(case when a.role='admin' then coalesce((p->>'at')::timestamptz,now()) else now() end,m.joined_at) where id=target;summary:='marked '||m.name||' as left';
  elsif op='rejoin' then update members set left_at=null,joined_at=coalesce((p->>'at')::timestamptz,now()) where id=target;summary:='marked '||m.name||' as rejoined';
  elsif op='dates' then if m.left_at is not null and (p->>'at')::timestamptz>m.left_at then raise exception 'INVALID';end if;update members set joined_at=(p->>'at')::timestamptz where id=target;summary:='updated join date for '||m.name;
  else update members set upi_id=nullif(p->>'upi','') where id=target;summary:='updated payment details for '||m.name;end if;
@@ -211,8 +212,10 @@ declare a members;s stops;begin a:=ts_lock(t,h);s:=ts_stop_check(t,sid,v);
 do $$ declare n text;f record;begin
 foreach n in array array['trips','members','member_sessions','stops','expenses','expense_shares','settlement_payments','activity_log','stop_suggestions','request_limits'] loop
  execute format('alter table %I enable row level security',n);
+ if exists(select from pg_roles where rolname='service_role') then execute format('grant select,insert,update,delete on %I to service_role',n);end if;
  if exists(select from pg_roles where rolname='anon') then execute format('revoke all on %I from anon, authenticated',n);end if;
 end loop;
+if exists(select from pg_roles where rolname='service_role') then grant usage,select on sequence activity_log_id_seq to service_role;end if;
 for f in select p.oid::regprocedure as sig from pg_proc p join pg_namespace ns on ns.oid=p.pronamespace where ns.nspname='public' and (left(p.proname,3)='ts_' or p.proname in ('save_expense','save_stop','move_stop','delete_stop')) loop
  execute format('revoke all on function %s from public',f.sig);
  if exists(select from pg_roles where rolname='service_role') then

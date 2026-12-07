@@ -1,1 +1,2 @@
-import {Recover} from "@/components/identity";export default Recover;
+import { Recover } from "@/components/identity";
+export default Recover;
