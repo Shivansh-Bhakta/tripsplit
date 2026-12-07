@@ -131,6 +131,33 @@ declare a members;e expenses;begin a:=ts_writable(t,h);select * into e from expe
  if undo and (e.deleted_at is null or now()>e.deleted_at+interval '10 seconds') then raise exception 'INVALID';end if;
  update expenses set deleted_at=case when undo then null else now() end,version=version+1,updated_at=now() where id=eid;
  perform ts_log(t,a.id,'expense.visibility',a.name||case when undo then ' restored ' else ' deleted ' end||e.title);return true;end $$;
+create or replace function ts_position(t uuid,anchor uuid,skip uuid) returns double precision language plpgsql as $$
+declare a stops;r double precision;begin select * into a from stops where id=anchor and trip_id=t;
+ if a.id is null or a.kind='destination' or a.id=skip then raise exception 'INVALID';end if;
+ select min(position) into r from stops where trip_id=t and id is distinct from skip and position>a.position;
+ if r-a.position<0.00001 then
+ with ranked as(select id,(row_number() over(order by position,id))*1024 pos from stops where trip_id=t) update stops s set position=ranked.pos from ranked where ranked.id=s.id;
+ return ts_position(t,anchor,skip);end if;return (a.position+r)/2;end $$;
+create or replace function ts_stop_check(t uuid,sid uuid,v int) returns stops language plpgsql as $$
+declare s stops;begin select * into s from stops where trip_id=t and id=sid;if s.id is null then raise exception 'NOT_FOUND';end if;
+ if s.version<>v then raise exception 'CONFLICT' using detail=to_jsonb(s)::text;end if;return s;end $$;
+create or replace function save_stop(t uuid,h text,payload jsonb,expected_version int) returns uuid language plpgsql as $$
+declare a members;s stops;p jsonb:=payload;anc uuid:=(p->>'after')::uuid;begin a:=ts_writable(t,h);
+ if expected_version=0 then
+ insert into stops(trip_id,kind,name,position,mode_to_next,updated_by) values(t,'stop',p->>'name',ts_position(t,anc,null),(select mode_to_next from stops where id=anc),a.id) returning * into s;
+ else s:=ts_stop_check(t,(p->>'id')::uuid,expected_version);end if;
+ update stops set name=coalesce(p->>'name',name),lat=case when p?'lat' then (p->>'lat')::double precision else lat end,lng=case when p?'lng' then (p->>'lng')::double precision else lng end,notes=coalesce(p->>'notes',notes),
+ arrival_at=case when p?'arrival_at' then (p->>'arrival_at')::timestamptz else arrival_at end,departure_at=case when p?'departure_at' then (p->>'departure_at')::timestamptz else departure_at end,stay_minutes=case when p?'stay_minutes' then (p->>'stay_minutes')::int else stay_minutes end,
+ mode_to_next=case when s.kind='destination' then null else coalesce(p->>'mode_to_next',mode_to_next) end,version=greatest(1,expected_version+1),updated_at=now(),updated_by=a.id where id=s.id returning * into s;
+ if s.kind='origin' then update trips set origin_name=s.name where id=t;elsif s.kind='destination' then update trips set destination_name=s.name where id=t;end if;
+ perform ts_log(t,a.id,'stop.save',a.name||case when expected_version=0 then ' added ' else ' updated ' end||s.name);return s.id;end $$;
+create or replace function move_stop(t uuid,h text,sid uuid,anchor uuid,expected_version int) returns boolean language plpgsql as $$
+declare a members;s stops;begin a:=ts_writable(t,h);s:=ts_stop_check(t,sid,expected_version);if s.kind<>'stop' then raise exception 'FORBIDDEN';end if;
+ update stops set position=ts_position(t,anchor,sid),version=version+1,updated_at=now(),updated_by=a.id where id=sid;
+ perform ts_log(t,a.id,'stop.move',a.name||' moved '||s.name);return true;end $$;
+create or replace function delete_stop(t uuid,h text,sid uuid,expected_version int) returns boolean language plpgsql as $$
+declare a members;s stops;begin a:=ts_writable(t,h);s:=ts_stop_check(t,sid,expected_version);if s.kind<>'stop' then raise exception 'FORBIDDEN';end if;
+ delete from stops where id=sid;perform ts_log(t,a.id,'stop.delete',a.name||' removed '||s.name);return true;end $$;
 do $$ declare n text;f record;begin
 foreach n in array array['trips','members','member_sessions','stops','expenses','expense_shares','settlement_payments','activity_log','stop_suggestions','request_limits'] loop
  execute format('alter table %I enable row level security',n);
