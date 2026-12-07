@@ -1,3 +1,4 @@
+import {payment,report} from "./settle";
 import {manage} from "./manage";
 import {stopAction} from "./stops";
 import {expenseAction} from "./expenses";
@@ -6,11 +7,13 @@ import {ApiError,bearer,limit,rpc} from "./db";
 import {createTrip,joinTrip,recover,rotate} from "./identity";
 export async function dispatch(req:Request,path:string[]){
  const route=path.join("/"),post=req.method==="POST";
+ if(!post&&path[0]==="report"&&path.length===2)return report(z.uuid().parse(path[1]));
  if(route==="recover"&&post)return recover(req);
  if(post&&["trips","join"].includes(route)){await limit(req,route,30);const input=await req.json();return route==="trips"?createTrip(input):joinTrip(input)}
  if(path[0]==="trips"&&path.length>=2){const t=z.uuid().parse(path[1]),action=path.slice(2).join("/");
  if(!post&&action==="")return rpc("ts_snapshot",{t,h:bearer(req)});
  if(!post&&action==="revision")return rpc("ts_revision",{t,h:bearer(req)});
+ if(post&&action==="payments")return payment(t,bearer(req),await req.json());
  if(post&&action.startsWith("manage/"))return manage(t,bearer(req),action.slice(7),await req.json());
  if(post&&action.startsWith("stops"))return stopAction(t,bearer(req),action,await req.json());
  if(post&&action.startsWith("expenses"))return expenseAction(t,bearer(req),action,await req.json());

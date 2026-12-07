@@ -182,6 +182,17 @@ declare a members;m members;tr trips;target uuid:=(p->>'id')::uuid;summary text;
 create or replace function ts_add_member(t uuid,h text,n text,r text) returns uuid language plpgsql as $$
 declare a members;target uuid;begin a:=ts_writable(t,h);if a.role<>'admin' then raise exception 'FORBIDDEN';end if;
  insert into members(trip_id,name,role,recovery_hash) values(t,n,'member',r) returning id into target;perform ts_log(t,a.id,'member.add',a.name||' added '||n);return target;end $$;
+create or replace function ts_pay(t uuid,h text,p jsonb,rev bigint) returns uuid language plpgsql as $$
+declare a members;pid uuid;begin a:=ts_lock(t,h);if a.left_at is not null or (a.role<>'admin' and a.id<>(p->>'from')::uuid) then raise exception 'FORBIDDEN';end if;
+ if (select revision from trips where id=t)<>rev then raise exception 'CONFLICT';end if;
+ insert into settlement_payments(trip_id,from_member,to_member,amount_minor) values(t,(p->>'from')::uuid,(p->>'to')::uuid,(p->>'amount')::bigint) returning id into pid;
+ perform ts_log(t,a.id,'settlement.paid',a.name||' recorded a settlement payment');return pid;end $$;
+create or replace function ts_report(k uuid) returns jsonb language plpgsql stable as $$
+declare tr trips;begin select * into tr from trips where report_key=k and status='closed';if tr.id is null then raise exception 'NOT_FOUND';end if;
+ return jsonb_build_object('name',tr.name,'currency',tr.base_currency,'timezone',tr.timezone,'start',tr.start_date,'end',tr.end_date,'closed',tr.closed_at,
+ 'members',(select jsonb_agg(jsonb_build_object('id',id,'name',name)) from members where trip_id=tr.id),
+ 'expenses',coalesce((select jsonb_agg(jsonb_build_object('amount_minor',e.amount_minor::text,'expense_date',expense_date,'category',category,'payer_id',payer_id,'is_fixed_cost',is_fixed_cost,'shares',(select jsonb_agg(jsonb_build_object('member_id',member_id,'share_minor',share_minor::text)) from expense_shares where expense_id=e.id))) from expenses e where e.trip_id=tr.id and e.deleted_at is null),'[]'),
+ 'payments',coalesce((select jsonb_agg(jsonb_build_object('from_member',from_member,'to_member',to_member,'amount_minor',amount_minor::text)) from settlement_payments where trip_id=tr.id),'[]'));end $$;
 do $$ declare n text;f record;begin
 foreach n in array array['trips','members','member_sessions','stops','expenses','expense_shares','settlement_payments','activity_log','stop_suggestions','request_limits'] loop
  execute format('alter table %I enable row level security',n);
