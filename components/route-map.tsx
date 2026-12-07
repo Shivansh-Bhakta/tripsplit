@@ -13,6 +13,8 @@ export default function RouteMap({ stops }: { stops: Stop[] }) {
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution:
         '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      // Identify the site to OSM without sharing the trip path.
+      referrerPolicy: "strict-origin",
       maxZoom: 19,
     })
       .on("tileerror", () => set(true))
@@ -60,7 +62,7 @@ export default function RouteMap({ stops }: { stops: Stop[] }) {
         </small>
       )}
       {!stops.some((s) => s.lat !== null) && (
-        <small>Add stop coordinates to see the route.</small>
+        <small>Edit a stop and save its latitude and longitude to place it on the map.</small>
       )}
     </section>
   );
