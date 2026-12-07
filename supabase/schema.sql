@@ -158,6 +158,30 @@ declare a members;s stops;begin a:=ts_writable(t,h);s:=ts_stop_check(t,sid,expec
 create or replace function delete_stop(t uuid,h text,sid uuid,expected_version int) returns boolean language plpgsql as $$
 declare a members;s stops;begin a:=ts_writable(t,h);s:=ts_stop_check(t,sid,expected_version);if s.kind<>'stop' then raise exception 'FORBIDDEN';end if;
  delete from stops where id=sid;perform ts_log(t,a.id,'stop.delete',a.name||' removed '||s.name);return true;end $$;
+create or replace function ts_manage(t uuid,h text,op text,p jsonb) returns boolean language plpgsql as $$
+declare a members;m members;tr trips;target uuid:=(p->>'id')::uuid;summary text;begin
+ a:=ts_lock(t,h);select * into tr from trips where id=t;
+ if a.left_at is not null then raise exception 'FORBIDDEN';end if;
+ if tr.status='closed' and op<>'reopen' then raise exception 'CLOSED';end if;
+ if op not in ('leave','profile') or target<>a.id then if a.role<>'admin' then raise exception 'FORBIDDEN';end if;end if;
+ if op in ('promote','leave','rejoin','dates','profile') then
+ select * into m from members where id=target and trip_id=t;if m.id is null then raise exception 'NOT_FOUND';end if;
+ if op='promote' then update members set role='admin' where id=target;summary:='promoted '||m.name||' to admin';
+ elsif op='leave' then
+ if m.role='admin' and not exists(select from members where trip_id=t and id<>target and role='admin' and left_at is null) then raise exception 'LAST_ADMIN';end if;
+ update members set left_at=greatest(coalesce((p->>'at')::timestamptz,now()),m.joined_at) where id=target;summary:='marked '||m.name||' as left';
+ elsif op='rejoin' then update members set left_at=null,joined_at=coalesce((p->>'at')::timestamptz,now()) where id=target;summary:='marked '||m.name||' as rejoined';
+ elsif op='dates' then if m.left_at is not null and (p->>'at')::timestamptz>m.left_at then raise exception 'INVALID';end if;update members set joined_at=(p->>'at')::timestamptz where id=target;summary:='updated join date for '||m.name;
+ else update members set upi_id=nullif(p->>'upi','') where id=target;summary:='updated payment details for '||m.name;end if;
+ elsif op in ('close','reopen') then update trips set status=case when op='close' then 'closed' else 'active' end,closed_at=case when op='close' then now() else null end where id=t;summary:=case when op='close' then 'closed the trip' else 'reopened the trip' end;
+ elsif op='settings' then
+ if p?'currency' and p->>'currency'<>tr.base_currency and exists(select from expenses where trip_id=t) then raise exception 'CURRENCY_LOCKED';end if;
+ if exists(select from expenses where trip_id=t and deleted_at is null and expense_date not between (p->>'start')::date and (p->>'end')::date) then raise exception 'INVALID';end if;
+ update trips set name=p->>'name',start_date=(p->>'start')::date,end_date=(p->>'end')::date,base_currency=p->>'currency',budget_minor=(p->>'budget_minor')::bigint,category_budgets=coalesce(p->'category_budgets','{}') where id=t;summary:='updated trip settings';
+ else raise exception 'INVALID';end if;perform ts_log(t,a.id,op,a.name||' '||summary);return true;end $$;
+create or replace function ts_add_member(t uuid,h text,n text,r text) returns uuid language plpgsql as $$
+declare a members;target uuid;begin a:=ts_writable(t,h);if a.role<>'admin' then raise exception 'FORBIDDEN';end if;
+ insert into members(trip_id,name,role,recovery_hash) values(t,n,'member',r) returning id into target;perform ts_log(t,a.id,'member.add',a.name||' added '||n);return target;end $$;
 do $$ declare n text;f record;begin
 foreach n in array array['trips','members','member_sessions','stops','expenses','expense_shares','settlement_payments','activity_log','stop_suggestions','request_limits'] loop
  execute format('alter table %I enable row level security',n);

@@ -1,6 +1,7 @@
 import {z} from "zod";import {ApiError,bearer,hash,joinCode,limit,rpc,secret} from "./db";
 const name=z.string().trim().min(1).max(90);
-export const createInput=z.object({name,origin:name,destination:name,yourName:name,start:z.iso.date(),end:z.iso.date(),currency:z.enum(["INR","USD","EUR","GBP","JPY","KWD","AUD","CAD","CHF","SGD","AED"]),timezone:z.string().default("Asia/Kolkata").refine(v=>{try{Intl.DateTimeFormat("en",{timeZone:v});return true}catch{return false}})}).strict().refine(v=>v.end>=v.start,"End date precedes start date");
+export const tripFields=z.object({name,origin:name,destination:name,yourName:name,start:z.iso.date(),end:z.iso.date(),currency:z.enum(["INR","USD","EUR","GBP","JPY","KWD","AUD","CAD","CHF","SGD","AED"]),timezone:z.string().default("Asia/Kolkata").refine(v=>{try{Intl.DateTimeFormat("en",{timeZone:v});return true}catch{return false}})}).strict();
+export const createInput=tripFields.refine(v=>v.end>=v.start&&Date.parse(v.end)-Date.parse(v.start)<=3660*86400000,"End date precedes start date");
 const joinInput=z.object({code:z.string().regex(/^[A-HJ-NP-Z2-9]{6}$/),name}).strict();
 export type Identity={tripId:string,memberId:string,code?:string,sessionToken:string,recoverySecret?:string};
 export async function createTrip(input:unknown){const p=createInput.parse(input),recoverySecret=secret(),sessionToken=secret();
