@@ -2,7 +2,7 @@
 
 A collaborative group trip planner for multi-stop routes, shared expenses, and end-of-trip settlement. **Try the live demo** creates a separate Rajasthan trip for each visitor and signs them in as Aman. The private recovery screen appears immediately.
 
-**Public deployment:** pending Supabase and Vercel configuration. **Local preview:** `http://127.0.0.1:3318` after running the preview command. [GitHub repository](https://github.com/Shivansh-Bhakta/tripsplit)
+**Public deployment:** [Open TripSplit](https://tripsplit-three-woad.vercel.app/). **Local preview:** `http://127.0.0.1:3318` after running the preview command. [GitHub repository](https://github.com/Shivansh-Bhakta/tripsplit)
 
 ![TripSplit landing page](docs/screenshots/landing.png)
 
@@ -49,7 +49,7 @@ For development against Supabase, copy `.env.example` to `.env.local`, fill in t
 1. Create or select a Supabase project. In **SQL Editor → New query**, paste the entire contents of [supabase/schema.sql](supabase/schema.sql) and run it. Retain the project URL and the server-only key.
 2. In **Vercel → Add New → Project**, import `Shivansh-Bhakta/tripsplit`. Use the Next.js preset, repository root, `npm ci` and `npm run build`.
 3. Set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` for Production. Use a separate database for Vercel Preview deployments if enabling them. Add optional providers only when desired. Deploy.
-4. Open the production URL, click **Try the live demo**, save the private recovery link, and continue. In a private browser, confirm the shared invite creates a fresh identity and that the recovery link opens the original membership. Close the demo and verify the settlement report. Record the verified public URL above.
+4. Open the production URL, click **Try the live demo**, save the private recovery link, and continue. In a private browser, confirm the shared invite creates a fresh identity and that the recovery link opens the original membership. Close the demo and verify the settlement report.
 
 ## Identity and recovery
 
