@@ -1,0 +1,18 @@
+import {z} from "zod";
+import {ApiError,bearer,limit,rpc} from "./db";
+import {createTrip,joinTrip,recover,rotate} from "./identity";
+export async function dispatch(req:Request,path:string[]){
+ const route=path.join("/"),post=req.method==="POST";
+ if(route==="recover"&&post)return recover(req);
+ if(post&&["trips","join"].includes(route)){await limit(req,route,30);const input=await req.json();return route==="trips"?createTrip(input):joinTrip(input)}
+ if(path[0]==="trips"&&path.length>=2){const t=z.uuid().parse(path[1]),action=path.slice(2).join("/");
+ if(!post&&action==="")return rpc("ts_snapshot",{t,h:bearer(req)});
+ if(!post&&action==="revision")return rpc("ts_revision",{t,h:bearer(req)});
+ if(post&&action==="recovery")return rotate(req,t,await req.json());
+ }
+ throw new ApiError("NOT_FOUND","Page unavailable.",404);
+}
+export async function handle(req:Request,path:string[]){try{return Response.json(await dispatch(req,path),{headers:{"Cache-Control":"no-store"}})}catch(e){
+ const err=e instanceof ApiError?e:e instanceof z.ZodError?new ApiError("VALIDATION",e.issues.map(i=>i.path.join(".")+" "+i.message).join(" · "),422):e instanceof SyntaxError?new ApiError("VALIDATION","Invalid request body.",400):new ApiError("UNAVAILABLE","Unable to complete the request. Please retry.",503);
+ return Response.json({error:{code:err.code,message:err.message,details:err.details}},{status:err.status,headers:{"Cache-Control":"no-store"}})}
+}

@@ -1,0 +1,122 @@
+begin;
+create table if not exists trips (
+ id uuid primary key default gen_random_uuid(), name text not null, origin_name text not null, destination_name text not null,
+ start_date date not null, end_date date not null check(end_date>=start_date), base_currency text not null,
+ join_code text not null unique, timezone text not null default 'Asia/Kolkata', status text not null default 'active' check(status in ('active','closed')),
+ closed_at timestamptz, revision bigint not null default 0, budget_minor bigint check(budget_minor>=0), category_budgets jsonb not null default '{}',
+ report_key uuid not null unique default gen_random_uuid(),created_at timestamptz not null default now()
+);
+create table if not exists members (
+ id uuid primary key default gen_random_uuid(),trip_id uuid not null references trips on delete cascade,name text not null,
+ role text not null check(role in ('admin','member')),recovery_hash text not null unique,joined_at timestamptz not null default now(),
+ left_at timestamptz,upi_id text,color text not null default '#595599',created_at timestamptz not null default now(),
+ unique(trip_id,id),check(left_at is null or left_at>=joined_at)
+);
+create table if not exists member_sessions(token_hash text primary key,member_id uuid not null references members on delete cascade,created_at timestamptz not null default now());
+create index if not exists sessions_by_member on member_sessions(member_id);
+create table if not exists stops(
+ id uuid primary key default gen_random_uuid(),trip_id uuid not null references trips on delete cascade,kind text not null check(kind in ('origin','stop','destination')),
+ name text not null,lat double precision check(lat between -90 and 90),lng double precision check(lng between -180 and 180),
+ position double precision not null,arrival_at timestamptz,departure_at timestamptz,stay_minutes int check(stay_minutes>=0),notes text not null default '',
+ mode_to_next text check(mode_to_next in ('car','bus','train','flight','bike','walk')),version int not null default 1,
+ updated_at timestamptz not null default now(),updated_by uuid references members,check((lat is null)=(lng is null))
+);
+create table if not exists expenses(
+ id uuid primary key,trip_id uuid not null references trips on delete cascade,title text not null,amount_minor bigint not null check(amount_minor>0),
+ category text not null check(category in ('stay','food','transport','activities','shopping','other')),expense_date date not null,
+ payer_id uuid not null,split_type text not null check(split_type in ('equal','exact')),is_fixed_cost boolean not null default false,notes text not null default '',
+ receipt_url text,created_by uuid not null,version int not null default 1,deleted_at timestamptz,created_at timestamptz not null default now(),updated_at timestamptz not null default now(),
+ foreign key(trip_id,payer_id) references members(trip_id,id),foreign key(trip_id,created_by) references members(trip_id,id)
+);
+create table if not exists expense_shares(expense_id uuid not null references expenses on delete cascade,member_id uuid not null references members,share_minor bigint not null check(share_minor>=0),admin_override boolean not null default false,primary key(expense_id,member_id));
+create table if not exists settlement_payments(id uuid primary key default gen_random_uuid(),trip_id uuid not null references trips,from_member uuid not null,to_member uuid not null,amount_minor bigint not null check(amount_minor>0),marked_paid_at timestamptz not null default now(),check(from_member<>to_member),foreign key(trip_id,from_member) references members(trip_id,id),foreign key(trip_id,to_member) references members(trip_id,id));
+create table if not exists activity_log(id bigint generated always as identity primary key,trip_id uuid not null references trips,member_id uuid references members,action text not null,summary text not null,payload jsonb not null default '{}',created_at timestamptz not null default now());
+create table if not exists stop_suggestions(stop_id uuid primary key references stops on delete cascade,content jsonb not null,created_at timestamptz not null default now());
+create index if not exists stops_trip on stops(trip_id,position);
+create index if not exists expenses_trip on expenses(trip_id,expense_date);
+create index if not exists activity_trip on activity_log(trip_id,id desc);
+create table if not exists request_limits(bucket text primary key,until_at timestamptz not null,hits int not null);
+create or replace function ts_limit(b text,cap int,seconds int) returns boolean language plpgsql as $$
+declare n int;
+begin
+ delete from request_limits where until_at<now();
+ insert into request_limits values(b,now()+make_interval(secs=>seconds),1)
+ on conflict(bucket) do update set hits=request_limits.hits+1 returning hits into n;
+ return n<=cap;
+end $$;
+create or replace function ts_log(t uuid,m uuid,a text,s text) returns void language plpgsql as $$
+begin update trips set revision=revision+1 where id=t; insert into activity_log(trip_id,member_id,action,summary) values(t,m,a,s);end $$;
+create or replace function ts_actor(t uuid,h text) returns members language plpgsql as $$
+declare a members;
+begin
+ select m.* into a from members m join member_sessions ss on ss.member_id=m.id where m.trip_id=t and ss.token_hash=h;
+ if a.id is null then raise exception 'UNAUTHORIZED';end if;return a;
+end $$;
+create or replace function ts_lock(t uuid,h text) returns members language plpgsql as $$
+begin perform 1 from trips where id=t for update;return ts_actor(t,h);end $$;
+create or replace function ts_public_member(m members) returns jsonb language sql stable as $$select to_jsonb(m)-'recovery_hash'$$;
+create or replace function ts_create(p jsonb,r text,h text,c text) returns jsonb language plpgsql as $$
+declare t trips;m members;
+begin
+ insert into trips(name,origin_name,destination_name,start_date,end_date,base_currency,timezone,join_code)
+ values(p->>'name',p->>'origin',p->>'destination',(p->>'start')::date,(p->>'end')::date,p->>'currency',p->>'timezone',c) returning * into t;
+ insert into members(trip_id,name,role,recovery_hash) values(t.id,p->>'yourName','admin',r) returning * into m;
+ insert into member_sessions values(h,m.id,now());
+ insert into stops(trip_id,kind,name,position,updated_by) values(t.id,'origin',t.origin_name,0,m.id),(t.id,'destination',t.destination_name,1024,m.id);
+ perform ts_log(t.id,m.id,'trip.create',m.name||' created the trip');return jsonb_build_object('tripId',t.id,'memberId',m.id,'code',c);
+end $$;
+create or replace function ts_join(c text,n text,r text,h text) returns jsonb language plpgsql as $$
+declare t trips;m members;
+begin
+ select * into t from trips where join_code=c for update;
+ if t.id is null or t.status='closed' then raise exception 'INVITE_UNAVAILABLE';end if;
+ insert into members(trip_id,name,role,recovery_hash) values(t.id,n,'member',r) returning * into m;
+ insert into member_sessions values(h,m.id,now());perform ts_log(t.id,m.id,'member.join',m.name||' joined the trip');
+ return jsonb_build_object('tripId',t.id,'memberId',m.id,'code',c);
+end $$;
+create or replace function ts_recover(r text,h text) returns jsonb language plpgsql as $$
+declare m members;t uuid;
+begin
+ select trip_id into t from members where recovery_hash=r;
+ perform 1 from trips where id=t for update;
+ select * into m from members where recovery_hash=r and trip_id=t;
+ if m.id is null then raise exception 'RECOVERY_FAILED';end if;
+ insert into member_sessions values(h,m.id,now());return jsonb_build_object('tripId',t,'memberId',m.id);
+end $$;
+create or replace function ts_rotate(t uuid,h text,target uuid,r text,new_h text) returns jsonb language plpgsql as $$
+declare a members;m members;
+begin a:=ts_lock(t,h);
+ if target<>a.id and (a.role<>'admin' or a.left_at is not null) then raise exception 'FORBIDDEN';end if;
+ update members set recovery_hash=r where id=target and trip_id=t returning * into m;
+ if m.id is null then raise exception 'NOT_FOUND';end if;
+ delete from member_sessions where member_id=target;
+ if target=a.id then insert into member_sessions values(new_h,target,now());end if;
+ perform ts_log(t,a.id,'recovery.rotate',case when target=a.id then a.name||' regenerated their recovery link' else a.name||' reissued a recovery link for '||m.name end);
+ return jsonb_build_object('tripId',t,'memberId',target,'self',target=a.id);
+end $$;
+create or replace function ts_revision(t uuid,h text) returns bigint language plpgsql as $$
+begin perform ts_actor(t,h);return (select revision from trips where id=t);end $$;
+create or replace function ts_snapshot(t uuid,h text) returns jsonb language plpgsql stable as $$
+declare a members;
+begin a:=ts_actor(t,h);
+ return (select jsonb_build_object('me',a.id,'trip',to_jsonb(tr)||jsonb_build_object('budget_minor',tr.budget_minor::text),
+ 'members',coalesce((select jsonb_agg(ts_public_member(m) order by m.created_at,m.id) from members m where m.trip_id=t),'[]'),
+ 'stops',coalesce((select jsonb_agg(to_jsonb(s) order by s.position,s.id) from stops s where s.trip_id=t),'[]'),
+ 'expenses',coalesce((select jsonb_agg(to_jsonb(e)||jsonb_build_object('amount_minor',e.amount_minor::text,'shares',coalesce((select jsonb_agg(to_jsonb(es)||jsonb_build_object('share_minor',es.share_minor::text) order by es.member_id) from expense_shares es where es.expense_id=e.id),'[]')) order by e.expense_date desc,e.created_at desc) from expenses e where e.trip_id=t),'[]'),
+ 'payments',coalesce((select jsonb_agg(to_jsonb(p)||jsonb_build_object('amount_minor',p.amount_minor::text)) from settlement_payments p where p.trip_id=t),'[]'),
+ 'activity',coalesce((select jsonb_agg(to_jsonb(l) order by l.id desc) from (select id,action,summary,created_at from activity_log where trip_id=t order by id desc limit 60) l),'[]'))
+ from trips tr where tr.id=t);
+end $$;
+do $$ declare n text;f record;begin
+foreach n in array array['trips','members','member_sessions','stops','expenses','expense_shares','settlement_payments','activity_log','stop_suggestions','request_limits'] loop
+ execute format('alter table %I enable row level security',n);
+ if exists(select from pg_roles where rolname='anon') then execute format('revoke all on %I from anon, authenticated',n);end if;
+end loop;
+for f in select p.oid::regprocedure as sig from pg_proc p join pg_namespace ns on ns.oid=p.pronamespace where ns.nspname='public' and (left(p.proname,3)='ts_' or p.proname in ('save_expense','save_stop','move_stop','delete_stop')) loop
+ execute format('revoke all on function %s from public',f.sig);
+ if exists(select from pg_roles where rolname='service_role') then
+ execute format('revoke all on function %s from anon, authenticated',f.sig);
+ execute format('grant execute on function %s to service_role',f.sig);
+ end if;
+end loop;end $$;
+commit;
