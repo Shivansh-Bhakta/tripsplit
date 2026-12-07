@@ -60,7 +60,7 @@ declare t trips;m members;
 begin
  insert into trips(name,origin_name,destination_name,start_date,end_date,base_currency,timezone,join_code)
  values(p->>'name',p->>'origin',p->>'destination',(p->>'start')::date,(p->>'end')::date,p->>'currency',p->>'timezone',c) returning * into t;
- insert into members(trip_id,name,role,recovery_hash) values(t.id,p->>'yourName','admin',r) returning * into m;
+ insert into members(id,trip_id,name,role,recovery_hash) values(coalesce((p->>'admin_id')::uuid,gen_random_uuid()),t.id,p->>'yourName','admin',r) returning * into m;
  insert into member_sessions values(h,m.id,now());
  insert into stops(trip_id,kind,name,position,updated_by) values(t.id,'origin',t.origin_name,0,m.id),(t.id,'destination',t.destination_name,1024,m.id);
  perform ts_log(t.id,m.id,'trip.create',m.name||' created the trip');return jsonb_build_object('tripId',t.id,'memberId',m.id,'code',c);
@@ -193,6 +193,21 @@ declare tr trips;begin select * into tr from trips where report_key=k and status
  'members',(select jsonb_agg(jsonb_build_object('id',id,'name',name)) from members where trip_id=tr.id),
  'expenses',coalesce((select jsonb_agg(jsonb_build_object('amount_minor',e.amount_minor::text,'expense_date',expense_date,'category',category,'payer_id',payer_id,'is_fixed_cost',is_fixed_cost,'shares',(select jsonb_agg(jsonb_build_object('member_id',member_id,'share_minor',share_minor::text)) from expense_shares where expense_id=e.id))) from expenses e where e.trip_id=tr.id and e.deleted_at is null),'[]'),
  'payments',coalesce((select jsonb_agg(jsonb_build_object('from_member',from_member,'to_member',to_member,'amount_minor',amount_minor::text)) from settlement_payments where trip_id=tr.id),'[]'));end $$;
+create or replace function ts_demo(p jsonb,r text,h text,c text,people jsonb,route jsonb,costs jsonb) returns jsonb language plpgsql as $$
+declare result jsonb;t uuid;admin_id uuid;v jsonb;begin
+ result:=ts_create(p,r,h,c);t:=(result->>'tripId')::uuid;admin_id:=(result->>'memberId')::uuid;
+ update members set joined_at=(p->>'start')::date::timestamp at time zone 'Asia/Kolkata' where id=admin_id;
+ for v in select * from jsonb_array_elements(people) loop insert into members(id,trip_id,name,role,recovery_hash,joined_at) values((v->>'id')::uuid,t,v->>'name','member',v->>'hash',(v->>'day')::date::timestamp at time zone 'Asia/Kolkata');perform ts_log(t,(v->>'id')::uuid,'member.join',(v->>'name')||' joined the trip');end loop;
+ for v in select * from jsonb_array_elements(route) loop
+ if v->>'kind'='stop' then insert into stops(trip_id,name,kind,position,lat,lng,mode_to_next,updated_by) values(t,v->>'name','stop',(v->>'pos')::int,(v->>'lat')::float,(v->>'lng')::float,v->>'mode',admin_id);
+ else update stops set lat=(v->>'lat')::float,lng=(v->>'lng')::float,position=(v->>'pos')::int,mode_to_next=v->>'mode' where trip_id=t and kind=v->>'kind';end if;end loop;
+ perform ts_log(t,admin_id,'route.plan','Aman planned the Rajasthan route');
+ for v in select * from jsonb_array_elements(costs) loop perform save_expense(t,h,v,0,(select revision from trips where id=t));end loop;
+ return result;end $$;
+create or replace function ts_suggestion(t uuid,h text,sid uuid,v int,data jsonb) returns jsonb language plpgsql as $$
+declare a members;s stops;begin a:=ts_lock(t,h);s:=ts_stop_check(t,sid,v);
+ if data is not null then perform ts_writable(t,h);insert into stop_suggestions(stop_id,content) values(sid,jsonb_build_object('version',v,'tips',data)) on conflict(stop_id) do update set content=excluded.content,created_at=now();perform ts_log(t,a.id,'stop.tips',a.name||' saved travel suggestions for '||s.name);end if;
+ return (select content->'tips' from stop_suggestions where stop_id=sid and content->>'version'=v::text);end $$;
 do $$ declare n text;f record;begin
 foreach n in array array['trips','members','member_sessions','stops','expenses','expense_shares','settlement_payments','activity_log','stop_suggestions','request_limits'] loop
  execute format('alter table %I enable row level security',n);
