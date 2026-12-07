@@ -107,6 +107,30 @@ begin a:=ts_actor(t,h);
  'activity',coalesce((select jsonb_agg(to_jsonb(l) order by l.id desc) from (select id,action,summary,created_at from activity_log where trip_id=t order by id desc limit 60) l),'[]'))
  from trips tr where tr.id=t);
 end $$;
+create or replace function ts_writable(t uuid,h text) returns members language plpgsql as $$
+declare a members;begin a:=ts_lock(t,h);if a.left_at is not null then raise exception 'FORBIDDEN';end if;if (select status from trips where id=t)='closed' then raise exception 'CLOSED';end if;return a;end $$;
+create or replace function save_expense(t uuid,h text,payload jsonb,expected_version int,rev bigint) returns uuid language plpgsql as $$
+declare a members;e expenses;p jsonb:=payload;eid uuid:=(p->>'id')::uuid;d date:=(p->>'expense_date')::date;begin
+ a:=ts_writable(t,h);select * into e from expenses where id=eid and trip_id=t;
+ if e.id is not null and a.role<>'admin' and e.created_by<>a.id then raise exception 'FORBIDDEN';end if;
+ if coalesce(e.version,0)<>expected_version or (select revision from trips where id=t)<>rev then raise exception 'CONFLICT' using detail=(to_jsonb(e)-'amount_minor'||jsonb_build_object('amount_minor',e.amount_minor::text))::text;end if;
+ if e.deleted_at is not null or not exists(select from members where id=(p->>'payer_id')::uuid and trip_id=t) then raise exception 'INVALID';end if;
+ if d not between (select start_date from trips where id=t) and (select end_date from trips where id=t) then raise exception 'INVALID';end if;
+ if e.id is null then
+ insert into expenses(id,trip_id,title,amount_minor,category,expense_date,payer_id,split_type,is_fixed_cost,notes,receipt_url,created_by) values(eid,t,p->>'title',(p->>'amount_minor')::bigint,p->>'category',d,(p->>'payer_id')::uuid,p->>'split_type',(p->>'is_fixed_cost')::boolean,p->>'notes',p->>'receipt_url',a.id);
+ else update expenses set title=p->>'title',amount_minor=(p->>'amount_minor')::bigint,category=p->>'category',expense_date=d,payer_id=(p->>'payer_id')::uuid,split_type=p->>'split_type',is_fixed_cost=(p->>'is_fixed_cost')::boolean,notes=p->>'notes',receipt_url=p->>'receipt_url',version=version+1,updated_at=now() where id=eid;end if;
+ delete from expense_shares where expense_id=eid;
+ insert into expense_shares select eid,m.id,(s->>'share_minor')::bigint,(s->>'admin_override')::boolean from jsonb_array_elements(p->'shares') s join members m on m.id=(s->>'member_id')::uuid and m.trip_id=t;
+ if (select count(*) from expense_shares where expense_id=eid)<>jsonb_array_length(p->'shares') then raise exception 'INVALID';end if;
+ perform ts_log(t,a.id,'expense.save',a.name||case when e.id is null then ' added ' else ' edited ' end||(p->>'title'));return eid;
+end $$;
+create or replace function ts_expense_visibility(t uuid,h text,eid uuid,v int,undo boolean) returns boolean language plpgsql as $$
+declare a members;e expenses;begin a:=ts_writable(t,h);select * into e from expenses where id=eid and trip_id=t;if e.id is null then raise exception 'NOT_FOUND';end if;
+ if a.role<>'admin' and a.id<>e.created_by then raise exception 'FORBIDDEN';end if;
+ if v<>e.version then raise exception 'CONFLICT' using detail=jsonb_build_object('id',eid,'version',e.version,'title',e.title)::text;end if;
+ if undo and (e.deleted_at is null or now()>e.deleted_at+interval '10 seconds') then raise exception 'INVALID';end if;
+ update expenses set deleted_at=case when undo then null else now() end,version=version+1,updated_at=now() where id=eid;
+ perform ts_log(t,a.id,'expense.visibility',a.name||case when undo then ' restored ' else ' deleted ' end||e.title);return true;end $$;
 do $$ declare n text;f record;begin
 foreach n in array array['trips','members','member_sessions','stops','expenses','expense_shares','settlement_payments','activity_log','stop_suggestions','request_limits'] loop
  execute format('alter table %I enable row level security',n);

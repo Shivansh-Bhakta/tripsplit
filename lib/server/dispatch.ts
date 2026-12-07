@@ -1,3 +1,4 @@
+import {expenseAction} from "./expenses";
 import {z} from "zod";
 import {ApiError,bearer,limit,rpc} from "./db";
 import {createTrip,joinTrip,recover,rotate} from "./identity";
@@ -8,6 +9,7 @@ export async function dispatch(req:Request,path:string[]){
  if(path[0]==="trips"&&path.length>=2){const t=z.uuid().parse(path[1]),action=path.slice(2).join("/");
  if(!post&&action==="")return rpc("ts_snapshot",{t,h:bearer(req)});
  if(!post&&action==="revision")return rpc("ts_revision",{t,h:bearer(req)});
+ if(post&&action.startsWith("expenses"))return expenseAction(t,bearer(req),action,await req.json());
  if(post&&action==="recovery")return rotate(req,t,await req.json());
  }
  throw new ApiError("NOT_FOUND","Page unavailable.",404);

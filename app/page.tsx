@@ -1,2 +1,1 @@
-import {Compass} from "lucide-react";
-export default function Home(){return <main><Compass/><h1>TripSplit</h1></main>}
+import {Start} from "@/components/identity";export default function Home(){return <Start mode="home"/>}
