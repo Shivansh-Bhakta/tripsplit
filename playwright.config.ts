@@ -3,6 +3,8 @@ import { existsSync } from "node:fs";
 const chrome =
   process.env.CHROME_PATH ||
   "C:/Program Files/Google/Chrome/Application/chrome.exe";
+const databasePort = process.env.TRIPSPLIT_TEST_DB_PORT || "4439";
+const databaseUrl = "http://127.0.0.1:" + databasePort;
 export default defineConfig({
   testDir: "tests/e2e",
   workers: 1,
@@ -18,7 +20,8 @@ export default defineConfig({
   webServer: [
     {
       command: "node scripts/local-db.mjs",
-      url: "http://127.0.0.1:55439/health",
+      url: databaseUrl + "/health",
+      env: { DB_PORT: databasePort, TRIPSPLIT_DB_DIR: "" },
       reuseExistingServer: false,
     },
     {
@@ -27,7 +30,7 @@ export default defineConfig({
       url: "http://127.0.0.1:3317",
       reuseExistingServer: false,
       env: {
-        SUPABASE_URL: "http://127.0.0.1:55439",
+        SUPABASE_URL: databaseUrl,
         SUPABASE_SERVICE_ROLE_KEY: "local-test-key",
       },
     },

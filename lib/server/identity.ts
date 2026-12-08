@@ -1,3 +1,4 @@
+import { supportedCurrencies } from "../money/currencies";
 import { z } from "zod";
 import { ApiError, bearer, hash, joinCode, limit, rpc, secret } from "./db";
 const name = z.string().trim().min(1).max(90);
@@ -9,19 +10,7 @@ export const tripFields = z
     yourName: name,
     start: z.iso.date(),
     end: z.iso.date(),
-    currency: z.enum([
-      "INR",
-      "USD",
-      "EUR",
-      "GBP",
-      "JPY",
-      "KWD",
-      "AUD",
-      "CAD",
-      "CHF",
-      "SGD",
-      "AED",
-    ]),
+    currency: z.enum(supportedCurrencies),
     timezone: z
       .string()
       .default("Asia/Kolkata")

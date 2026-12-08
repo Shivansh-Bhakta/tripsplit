@@ -8,7 +8,11 @@ export type Work = {
   admin: boolean;
   writable: boolean;
   today: string;
-  mutate: (action: string, body: Record<string, unknown>) => Promise<boolean>;
+  mutate: (
+    action: string,
+    body: Record<string, unknown>,
+    onError?: (message: string) => void,
+  ) => Promise<boolean>;
   go: (tab: Tab) => void;
 };
 export const WorkContext = createContext<Work | null>(null);

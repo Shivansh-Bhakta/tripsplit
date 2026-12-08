@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { dayIn } from "../../lib/money";
 const shot = "docs/screenshots/";
 async function screen(page: Page, name: string) {
+  if (!process.env.TRIPSPLIT_SCREENSHOTS) return;
   await mkdir(shot, { recursive: true });
   await page.screenshot({ path: shot + name + ".png", animations: "disabled" });
 }
@@ -36,7 +37,14 @@ test("shared trip with new-device recovery, route sync, expense and final settle
   await page.getByRole("button", { name: "Continue to trip" }).click();
   await page.getByRole("button", { name: "Route", exact: true }).click();
   await page.getByRole("button", { name: "Add stop after Delhi" }).click();
-  await page.getByLabel("Stop name").fill("Jaipur");
+  const editor = page.getByRole("dialog", { name: "Add stop" });
+  await expect(editor).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(editor).toHaveCount(0);
+  const addStop = page.getByRole("button", { name: "Add stop after Delhi" });
+  await expect(addStop).toBeFocused();
+  await addStop.press("Enter");
+  await editor.getByLabel("Stop name").fill("Jaipur");
   await page.getByRole("button", { name: "Save stop" }).click();
   await expect(page.getByRole("heading", { name: "Jaipur" })).toBeVisible();
   await page.getByLabel("Mode from Jaipur").selectOption("train");

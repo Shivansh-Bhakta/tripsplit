@@ -6,7 +6,7 @@ const db = new PGlite(process.env.TRIPSPLIT_DB_DIR || undefined);
 await db.exec(
   await readFile(new URL("../supabase/schema.sql", import.meta.url), "utf8"),
 );
-createServer(async (req, res) => {
+const server = createServer(async (req, res) => {
   res.setHeader("content-type", "application/json");
   if (req.url === "/health") {
     res.end("true");
@@ -52,6 +52,9 @@ createServer(async (req, res) => {
         JSON.stringify({ code: e.code, message: e.message, details: e.detail }),
       );
   }
-}).listen(Number(process.env.DB_PORT || 55439), "127.0.0.1", () =>
-  console.log("Local PostgreSQL adapter ready"),
-);
+});
+server.listen(Number(process.env.DB_PORT ?? 55439), "127.0.0.1", () => {
+  const { port } = server.address();
+  process.send?.({ port });
+  console.log("Local PostgreSQL adapter ready");
+});

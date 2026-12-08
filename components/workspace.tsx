@@ -1,4 +1,5 @@
 "use client";
+import { Sheet } from "./ui/sheet";
 import { useEffect, useState, useRef } from "react";
 import {
   QueryClient,
@@ -15,24 +16,30 @@ import {
   ChartPie,
   Settings as Gear,
   Menu,
-  ArrowRight,
   MapPin,
-  CalendarDays,
-  Activity,
-  Route as RouteIcon,
 } from "lucide-react";
-import { analysis, dayIn, money, settlement, remaining } from "@/lib/money";
+import { dayIn } from "@/lib/money";
 import { api, explain, ClientError } from "@/lib/client";
 import { tabs } from "@/lib/navigation";
 import type { Snapshot } from "@/lib/types";
 import { Brand } from "./identity";
 import { Button } from "./ui/button";
 import { Expenses } from "./expenses";
-import { WorkContext, type Tab, useWork } from "./workspace-context";
+import { WorkContext, type Tab } from "./workspace-context";
 import { RouteTab } from "./route";
 import { People, Settings } from "./people";
 import { Analysis } from "./analysis";
 import { pendingExpenses } from "@/lib/expense-preview";
+import { Overview, Balances } from "./overview";
+const tabPanels = {
+  Overview,
+  Analysis,
+  People,
+  Settings,
+  Route: RouteTab,
+  Expenses,
+  Balances,
+} satisfies Record<Tab, React.ComponentType>;
 const icons = [Compass, Map, ReceiptText, Users, Wallet, ChartPie, Gear];
 export default function Workspace({ id }: { id: string }) {
   const [client] = useState(
@@ -51,9 +58,8 @@ function Board({ id }: { id: string }) {
     [offline, setOffline] = useState(false),
     [more, setMore] = useState(false),
     [conflict, setConflict] = useState<{
-      action: string;
-      body: Record<string, unknown>;
       latest: Record<string, unknown>;
+      decide: (apply: boolean) => void;
     }>();
   const snap = useQuery({
     queryKey: ["trip", id],
@@ -126,7 +132,11 @@ function Board({ id }: { id: string }) {
       setMsg(data.activity[0].summary);
     lastRevision.current = data.trip.revision;
   }, [snap.data]);
-  async function mutate(action: string, body: Record<string, unknown>) {
+  async function mutate(
+    action: string,
+    body: Record<string, unknown>,
+    onError?: (message: string) => void,
+  ): Promise<boolean> {
     const before = snap.data;
     try {
       if (before && action.startsWith("expenses")) {
@@ -138,13 +148,32 @@ function Board({ id }: { id: string }) {
       setMsg("Changes saved");
       return true;
     } catch (e) {
-      if (before && action.startsWith("expenses")) await snap.refetch();
       if (e instanceof ClientError && e.status === 409 && e.details) {
-        setConflict({ action, body, latest: e.details });
+        const latest = e.details;
         await snap.refetch();
-      } else setMsg(explain(e));
+        const apply = await new Promise<boolean>((decide) =>
+          setConflict({ latest, decide }),
+        );
+        if (!apply) return false;
+        return mutate(
+          action,
+          {
+            ...body,
+            expected_version: latest.version ?? body.expected_version,
+          },
+          onError,
+        );
+      }
+      if (before && action.startsWith("expenses")) await snap.refetch();
+      const message = explain(e);
+      setMsg(message);
+      onError?.(message);
       return false;
     }
+  }
+  function resolveConflict(apply: boolean) {
+    conflict?.decide(apply);
+    setConflict(undefined);
   }
   if (snap.error)
     return (
@@ -170,6 +199,7 @@ function Board({ id }: { id: string }) {
     admin = me.role === "admin",
     writable = !offline && !me.left_at && s.trip.status === "active",
     today = dayIn(s.trip.closed_at || new Date(), s.trip.timezone);
+  const ActivePanel = tabPanels[tab];
   function nav(t: Tab) {
     go(t);
     setMore(false);
@@ -222,25 +252,7 @@ function Board({ id }: { id: string }) {
             </span>
           </header>
           {offline && <p role="status">Offline – showing last synced data</p>}
-          {tab === "Overview" ? (
-            <Overview />
-          ) : tab === "Analysis" ? (
-            <Analysis />
-          ) : tab === "People" ? (
-            <People />
-          ) : tab === "Settings" ? (
-            <Settings />
-          ) : tab === "Route" ? (
-            <RouteTab />
-          ) : tab === "Expenses" ? (
-            <Expenses />
-          ) : tab === "Balances" ? (
-            <Balances />
-          ) : (
-            <section className="panel">
-              <h2>{tab}</h2>
-            </section>
-          )}
+          <ActivePanel />
         </main>
         <nav className="mobile-nav" aria-label="Trip navigation">
           {tabs.slice(0, 4).map((t, i) => {
@@ -256,13 +268,17 @@ function Board({ id }: { id: string }) {
               </button>
             );
           })}
-          <button onClick={() => setMore(!more)}>
+          <button
+            aria-expanded={more}
+            aria-controls={more ? "extra-trip-tabs" : undefined}
+            onClick={() => setMore(!more)}
+          >
             <Menu size={19} />
             More
           </button>
         </nav>
         {more && (
-          <div className="more-menu">
+          <div className="more-menu" id="extra-trip-tabs">
             {tabs.slice(4).map((t) => (
               <Button key={t} variant="secondary" onClick={() => nav(t)}>
                 {t}
@@ -276,176 +292,27 @@ function Board({ id }: { id: string }) {
           </div>
         )}
         {conflict && (
-          <div className="overlay conflict">
-            <section className="sheet" role="dialog">
-              <h2>Someone else changed this</h2>
-              <p>Review the current version before applying your draft.</p>
-              <pre>{JSON.stringify(conflict.latest, null, 2)}</pre>
-              <div className="actions">
-                <Button
-                  variant="secondary"
-                  onClick={() => setConflict(undefined)}
-                >
-                  Keep reviewing
-                </Button>
-                <Button
-                  onClick={async () => {
-                    const c = conflict;
-                    setConflict(undefined);
-                    await mutate(c.action, {
-                      ...c.body,
-                      expected_version:
-                        c.latest.version ?? c.body.expected_version,
-                    });
-                  }}
-                >
-                  Apply my change anyway
-                </Button>
-              </div>
-            </section>
-          </div>
+          <Sheet
+            label="Someone else changed this"
+            onDismiss={() => resolveConflict(false)}
+          >
+            <h2>Someone else changed this</h2>
+            <p>Review the current version before applying your draft.</p>
+            <pre>{JSON.stringify(conflict.latest, null, 2)}</pre>
+            <div className="actions">
+              <Button
+                variant="secondary"
+                onClick={() => resolveConflict(false)}
+              >
+                Keep reviewing
+              </Button>
+              <Button onClick={() => resolveConflict(true)}>
+                Apply my change anyway
+              </Button>
+            </div>
+          </Sheet>
         )}
       </div>
     </WorkContext.Provider>
-  );
-}
-function Overview() {
-  const { s, today, go } = useWork();
-  const a = analysis(
-      s.members.map((m) => m.id),
-      s.expenses,
-      today,
-      s.trip.start_date,
-      s.trip.end_date,
-    ),
-    day = Math.max(
-      1,
-      Math.min(
-        a.days,
-        1 +
-          Math.floor(
-            (Date.parse(today) - Date.parse(s.trip.start_date)) / 86400000,
-          ),
-      ),
-    );
-  return (
-    <>
-      <div className="section-head">
-        <h2>Trip overview</h2>
-        <span className="chip">
-          <CalendarDays size={15} /> Day {day} of {a.days}
-        </span>
-      </div>
-      <div className="stats">
-        <article className="stat dominant">
-          <Wallet />
-          <small>My balance</small>
-          <strong>
-            {money(remaining(a.net, s.payments)[s.me], s.trip.base_currency)}
-          </strong>
-          <span>
-            {remaining(a.net, s.payments)[s.me] < 0n
-              ? "You owe the group"
-              : remaining(a.net, s.payments)[s.me] > 0n
-                ? "Owed to you"
-                : "All square"}
-          </span>
-        </article>
-        <article className="stat">
-          <ReceiptText />
-          <small>Group spend</small>
-          <strong>{money(a.total, s.trip.base_currency)}</strong>
-          <span>{s.expenses.filter((e) => !e.deleted_at).length} expenses</span>
-        </article>
-        <article className="stat">
-          <RouteIcon />
-          <small>Itinerary</small>
-          <strong>{s.stops.length} stops</strong>
-          <span>{s.members.length} travellers</span>
-        </article>
-      </div>
-      <div className="two-cols">
-        <section className="panel">
-          <div className="section-head">
-            <h2>Your route</h2>
-            <button aria-label="Open route" onClick={() => go("Route")}>
-              <ArrowRight />
-            </button>
-          </div>
-          {s.stops.map((p) => (
-            <div className="mini-stop" key={p.id}>
-              <i />
-              <div>
-                <b>{p.name}</b>
-                <small>{p.mode_to_next || p.kind}</small>
-              </div>
-            </div>
-          ))}
-        </section>
-        <section className="panel">
-          <div className="section-head">
-            <h2>Latest activity</h2>
-            <Activity size={18} />
-          </div>
-          {s.activity.slice(0, 6).map((l) => (
-            <div key={l.id} className="feed">
-              <i />
-              <div>
-                {l.summary}
-                <small>{new Date(l.created_at).toLocaleString()}</small>
-              </div>
-            </div>
-          ))}
-        </section>
-      </div>
-      <Balances compact />
-    </>
-  );
-}
-export function Balances({ compact = false }: { compact?: boolean }) {
-  const { s, today } = useWork(),
-    a = analysis(
-      s.members.map((m) => m.id),
-      s.expenses,
-      today,
-      s.trip.start_date,
-      s.trip.end_date,
-    ),
-    net = remaining(a.net, s.payments),
-    plan = settlement(net);
-  return (
-    <section className="panel">
-      <h2>Group balances</h2>
-      {s.members.map((m) => (
-        <div className="ledger" key={m.id}>
-          <b>
-            {m.name} {s.me === m.id && <small>(you)</small>}
-          </b>
-          <span>
-            {net[m.id] < 0n ? "Owes" : net[m.id] > 0n ? "Is owed" : "Settled"}{" "}
-            {money(
-              net[m.id] < 0n ? -net[m.id] : net[m.id],
-              s.trip.base_currency,
-            )}
-          </span>
-        </div>
-      ))}
-      {!compact && (
-        <>
-          <h3>Suggested settle-up</h3>
-          {plan.length ? (
-            plan.map((p) => (
-              <p key={p.from + p.to}>
-                {s.members.find((m) => m.id === p.from)?.name} →{" "}
-                {s.members.find((m) => m.id === p.to)?.name} ·{" "}
-                {money(p.amount, s.trip.base_currency)}
-              </p>
-            ))
-          ) : (
-            <p>Everyone is settled.</p>
-          )}
-        </>
-      )}
-    </section>
   );
 }

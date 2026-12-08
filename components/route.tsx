@@ -1,4 +1,5 @@
 "use client";
+import { Sheet } from "./ui/sheet";
 import { useState } from "react";
 import { DndContext, closestCenter } from "@dnd-kit/core";
 import {
@@ -237,133 +238,133 @@ function StopForm({
   close: () => void;
 }) {
   const { s, mutate } = useWork(),
-    [busy, set] = useState(false);
+    [busy, set] = useState(false),
+    [error, setError] = useState("");
   const zone = s.trip.timezone;
   return (
-    <div className="overlay">
-      <section className="sheet" role="dialog">
-        <div className="section-head">
-          <h2>{p ? "Edit stop" : "Add stop"}</h2>
-          <button aria-label="Close" onClick={close}>
-            <X />
-          </button>
-        </div>
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            const d = new FormData(e.currentTarget),
-              time = (k: string) =>
-                d.get(k)
-                  ? fromZonedTime(String(d.get(k)), zone).toISOString()
-                  : null,
-              num = (k: string) => (d.get(k) ? Number(d.get(k)) : null);
-            set(true);
-            const fields = {
-              name: String(d.get("name")),
-              notes: String(d.get("notes")),
-              lat: num("lat"),
-              lng: num("lng"),
-              arrival_at: time("arrival"),
-              departure_at: time("departure"),
-              stay_minutes: num("stay"),
-            };
-            const changed = Object.fromEntries(
-              Object.entries(fields).filter(([k, v]) => {
-                if (!p) return true;
-                const old = p[k as keyof Stop];
-                return k === "arrival_at" || k === "departure_at"
-                  ? (old ? new Date(String(old)).toISOString() : null) !== v
-                  : old !== v;
-              }),
-            );
-            if ("lat" in changed || "lng" in changed) {
-              changed.lat = fields.lat;
-              changed.lng = fields.lng;
-            }
-            const ok = await mutate("stops", {
+    <Sheet label={p ? "Edit stop" : "Add stop"} onDismiss={close}>
+      <div className="section-head">
+        <h2>{p ? "Edit stop" : "Add stop"}</h2>
+        <button aria-label="Close" onClick={close}>
+          <X />
+        </button>
+      </div>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const d = new FormData(e.currentTarget),
+            time = (k: string) =>
+              d.get(k)
+                ? fromZonedTime(String(d.get(k)), zone).toISOString()
+                : null,
+            num = (k: string) => (d.get(k) ? Number(d.get(k)) : null);
+          set(true);
+          setError("");
+          const fields = {
+            name: String(d.get("name")),
+            notes: String(d.get("notes")),
+            lat: num("lat"),
+            lng: num("lng"),
+            arrival_at: time("arrival"),
+            departure_at: time("departure"),
+            stay_minutes: num("stay"),
+          };
+          const changed = Object.fromEntries(
+            Object.entries(fields).filter(([k, v]) => {
+              if (!p) return true;
+              const old = p[k as keyof Stop];
+              return k === "arrival_at" || k === "departure_at"
+                ? (old ? new Date(String(old)).toISOString() : null) !== v
+                : old !== v;
+            }),
+          );
+          if ("lat" in changed || "lng" in changed) {
+            changed.lat = fields.lat;
+            changed.lng = fields.lng;
+          }
+          const ok = await mutate(
+            "stops",
+            {
               id: p?.id,
               after,
               expected_version: p?.version || 0,
               ...changed,
-            });
-            set(false);
-            if (ok) close();
-          }}
-        >
+            },
+            setError,
+          );
+          set(false);
+          if (ok) close();
+        }}
+      >
+        <label>
+          Stop name
+          <input name="name" defaultValue={p?.name} required maxLength={120} />
+        </label>
+        {s.features?.places && <PlaceSearch />}
+        <div className="pair">
           <label>
-            Stop name
-            <input
-              name="name"
-              defaultValue={p?.name}
-              required
-              maxLength={120}
-            />
-          </label>
-          {s.features?.places && <PlaceSearch />}
-          <div className="pair">
-            <label>
-              Latitude
-              <input
-                type="number"
-                step="any"
-                name="lat"
-                min="-90"
-                max="90"
-                defaultValue={p?.lat ?? ""}
-              />
-            </label>
-            <label>
-              Longitude
-              <input
-                type="number"
-                step="any"
-                name="lng"
-                min="-180"
-                max="180"
-                defaultValue={p?.lng ?? ""}
-              />
-            </label>
-          </div>
-          <label>
-            Arrival ({zone})
-            <input
-              type="datetime-local"
-              name="arrival"
-              defaultValue={
-                p?.arrival_at
-                  ? formatInTimeZone(p.arrival_at, zone, "yyyy-MM-dd'T'HH:mm")
-                  : ""
-              }
-            />
-          </label>
-          <label>
-            Departure ({zone})
-            <input
-              type="datetime-local"
-              name="departure"
-              defaultValue={
-                p?.departure_at
-                  ? formatInTimeZone(p.departure_at, zone, "yyyy-MM-dd'T'HH:mm")
-                  : ""
-              }
-            />
-          </label>
-          <label>
-            Stay in minutes
+            Latitude
             <input
               type="number"
-              min="0"
-              name="stay"
-              defaultValue={p?.stay_minutes ?? ""}
+              step="any"
+              name="lat"
+              min="-90"
+              max="90"
+              defaultValue={p?.lat ?? ""}
             />
           </label>
           <label>
-            Notes
-            <textarea name="notes" defaultValue={p?.notes} />
+            Longitude
+            <input
+              type="number"
+              step="any"
+              name="lng"
+              min="-180"
+              max="180"
+              defaultValue={p?.lng ?? ""}
+            />
           </label>
-          <Button disabled={busy}>Save stop</Button>
-        </form>
-      </section>
-    </div>
+        </div>
+        <label>
+          Arrival ({zone})
+          <input
+            type="datetime-local"
+            name="arrival"
+            defaultValue={
+              p?.arrival_at
+                ? formatInTimeZone(p.arrival_at, zone, "yyyy-MM-dd'T'HH:mm")
+                : ""
+            }
+          />
+        </label>
+        <label>
+          Departure ({zone})
+          <input
+            type="datetime-local"
+            name="departure"
+            defaultValue={
+              p?.departure_at
+                ? formatInTimeZone(p.departure_at, zone, "yyyy-MM-dd'T'HH:mm")
+                : ""
+            }
+          />
+        </label>
+        <label>
+          Stay in minutes
+          <input
+            type="number"
+            min="0"
+            name="stay"
+            defaultValue={p?.stay_minutes ?? ""}
+          />
+        </label>
+        <label>
+          Notes
+          <textarea name="notes" defaultValue={p?.notes} />
+        </label>
+        {error && <p role="alert">{error}</p>}
+        <Button disabled={busy}>Save stop</Button>
+      </form>
+    </Sheet>
   );
 }

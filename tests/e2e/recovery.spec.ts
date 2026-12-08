@@ -5,7 +5,7 @@ test("settings rotation invalidates the old link and a second device while keepi
 }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Try the live demo" }).click();
-  const old = await page.getByLabel("Private recovery link").inputValue();
+  const old = await page.getByRole("textbox", { name:"Private recovery link", exact:true }).inputValue();
   await page.getByRole("button", { name: "Continue to trip" }).click();
   const ctx = await browser.newContext();
   const other = await ctx.newPage();
@@ -16,7 +16,7 @@ test("settings rotation invalidates the old link and a second device while keepi
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "View recovery link" }).click();
   expect(
-    (await page.getByLabel("Private recovery link").inputValue()) === old,
+    (await page.getByRole("textbox", { name:"Private recovery link", exact:true }).inputValue()) === old,
   ).toBe(true);
   page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: "Regenerate recovery link" }).click();
@@ -24,7 +24,7 @@ test("settings rotation invalidates the old link and a second device while keepi
     page.getByRole("heading", { name: "Your private recovery link" }),
   ).toBeVisible();
   const replacement = await page
-    .getByLabel("Private recovery link")
+    .getByRole("textbox", { name:"Private recovery link", exact:true })
     .inputValue();
   expect(replacement !== old).toBe(true);
   await page.getByRole("button", { name: "Continue to trip" }).click();

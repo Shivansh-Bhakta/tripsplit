@@ -39,7 +39,7 @@ export function PlaceSearch() {
       >
         Look up coordinates
       </Button>
-      <small>{msg}</small>
+      <small role="status">{msg}</small>
       {rows.map((p, i) => (
         <button
           key={i}
@@ -66,12 +66,15 @@ export function PlaceSearch() {
 export function Tips({ id }: { id: string }) {
   const { s } = useWork(),
     [tips, set] = useState<Record<string, string> | null>(null),
-    [hint, note] = useState("");
+    [hint, note] = useState(""),
+    [loading, setLoading] = useState(false);
   return (
     <div>
       <button
         className="textlink"
+        disabled={loading}
         onClick={async () => {
+          setLoading(true);
           note("Loading…");
           try {
             const v = await api<Record<string, string> | null>(
@@ -85,12 +88,14 @@ export function Tips({ id }: { id: string }) {
             );
           } catch {
             note("Suggestions unavailable.");
+          } finally {
+            setLoading(false);
           }
         }}
       >
         Travel tips
       </button>
-      <small>{hint}</small>
+      <small role="status">{hint}</small>
       {tips &&
         Object.entries(tips).map(([k, v]) => (
           <p key={k}>

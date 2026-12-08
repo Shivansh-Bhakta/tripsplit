@@ -13,8 +13,7 @@ import {
 } from "recharts";
 import { Download, Printer, ArrowRight, Wallet } from "lucide-react";
 import {
-  analysis,
-  dayIn,
+  tripAnalysis,
   decimal,
   minor,
   money,
@@ -36,13 +35,7 @@ export function Analysis() {
   const { s, today, admin, mutate } = useWork(),
     t = s.trip,
     cur = t.base_currency,
-    a = analysis(
-      s.members.map((m) => m.id),
-      s.expenses,
-      t.closed_at ? dayIn(t.closed_at, t.timezone) : today,
-      t.start_date,
-      t.end_date,
-    ),
+    a = tripAnalysis(s, today),
     plan = settlement(remaining(a.net, s.payments)),
     name = (id: string) => s.members.find((m) => m.id === id)!.name,
     [err, setErr] = useState("");

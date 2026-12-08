@@ -1,4 +1,6 @@
 "use client";
+import { Sheet } from "./ui/sheet";
+import { supportedCurrencies } from "@/lib/money/currencies";
 import { useState, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { fromZonedTime, formatInTimeZone } from "date-fns-tz";
@@ -200,19 +202,14 @@ export function People() {
         </section>
       )}
       {issued && (
-        <div className="overlay">
-          <div className="sheet">
-            <h2>Member recovery link</h2>
-            <p>
-              Share privately with this member. This link grants access as them.
-            </p>
-            <Share
-              value={recoveryLink(issued)}
-              label="New private member link"
-            />
-            <Button onClick={() => setIssued("")}>Done</Button>
-          </div>
-        </div>
+        <Sheet label="Member recovery link" onDismiss={() => setIssued("")}>
+          <h2>Member recovery link</h2>
+          <p>
+            Share privately with this member. This link grants access as them.
+          </p>
+          <Share value={recoveryLink(issued)} label="New private member link" />
+          <Button onClick={() => setIssued("")}>Done</Button>
+        </Sheet>
       )}
       {msg && <p role="alert">{msg}</p>}
     </>
@@ -274,11 +271,12 @@ export function Settings() {
         )}
       </section>
       {issued && (
-        <div className="overlay">
-          <div className="sheet">
-            <RecoveryCard secret={issued} onDone={() => setIssued("")} />
-          </div>
-        </div>
+        <Sheet
+          label="Your private recovery link"
+          onDismiss={() => setIssued("")}
+        >
+          <RecoveryCard secret={issued} onDone={() => setIssued("")} />
+        </Sheet>
       )}
       {writable && (
         <section className="panel">
@@ -347,19 +345,7 @@ export function Settings() {
                 defaultValue={t.base_currency}
                 disabled={s.expenses.length > 0}
               >
-                {[
-                  "INR",
-                  "USD",
-                  "EUR",
-                  "GBP",
-                  "JPY",
-                  "KWD",
-                  "AUD",
-                  "CAD",
-                  "CHF",
-                  "SGD",
-                  "AED",
-                ].map((c) => (
+                {supportedCurrencies.map((c) => (
                   <option key={c}>{c}</option>
                 ))}
               </select>
@@ -408,44 +394,55 @@ export function Settings() {
               ? "Closing freezes the route, expenses, and member list. You can still record settlement payments or reopen the trip."
               : "Reopen to make changes to the trip."}
           </p>
-          <Button variant="secondary" onClick={() => setConfirm(true)}>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setMsg("");
+              setConfirm(true);
+            }}
+          >
             {t.status === "active" ? "Close trip" : "Reopen trip"}
           </Button>
         </section>
       )}
       {confirmClose && (
-        <div className="overlay">
-          <section className="sheet" role="dialog">
-            <h2>
-              {t.status === "active" ? "Close this trip?" : "Reopen this trip?"}
-            </h2>
-            <p>
-              {t.status === "active"
-                ? "The group can review its final analysis and record payments. Editing resumes if an admin reopens the trip."
-                : "Members will be able to edit again."}
-            </p>
-            <div className="actions">
-              <Button variant="secondary" onClick={() => setConfirm(false)}>
-                Cancel
-              </Button>
-              <Button
-                onClick={async () => {
-                  if (
-                    await mutate(
-                      "manage/" + (t.status === "active" ? "close" : "reopen"),
-                      {},
-                    )
-                  ) {
-                    setConfirm(false);
-                    go("Analysis");
-                  }
-                }}
-              >
-                Confirm {t.status === "active" ? "close" : "reopen"}
-              </Button>
-            </div>
-          </section>
-        </div>
+        <Sheet
+          label={
+            t.status === "active" ? "Close this trip?" : "Reopen this trip?"
+          }
+          onDismiss={() => setConfirm(false)}
+        >
+          <h2>
+            {t.status === "active" ? "Close this trip?" : "Reopen this trip?"}
+          </h2>
+          <p>
+            {t.status === "active"
+              ? "The group can review its final analysis and record payments. Editing resumes if an admin reopens the trip."
+              : "Members will be able to edit again."}
+          </p>
+          {msg && <p role="alert">{msg}</p>}
+          <div className="actions">
+            <Button variant="secondary" onClick={() => setConfirm(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={async () => {
+                if (
+                  await mutate(
+                    "manage/" + (t.status === "active" ? "close" : "reopen"),
+                    {},
+                    setMsg,
+                  )
+                ) {
+                  setConfirm(false);
+                  go("Analysis");
+                }
+              }}
+            >
+              Confirm {t.status === "active" ? "close" : "reopen"}
+            </Button>
+          </div>
+        </Sheet>
       )}
       {msg && <p role="alert">{msg}</p>}
     </>

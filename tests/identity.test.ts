@@ -1,9 +1,9 @@
-import { beforeAll, afterAll, expect, it } from "vitest";
-import { spawn, type ChildProcess } from "node:child_process";
+import { beforeAll, expect, it } from "vitest";
+import { setupTestDatabase } from "./support/database";
 import { handle } from "../lib/server/dispatch";
 import type { Identity } from "../lib/server/identity";
-let db: ChildProcess, admin: Identity, member: Identity;
-const base = "http://127.0.0.1:55442";
+setupTestDatabase();
+let admin: Identity, member: Identity;
 async function call(path: string, body?: unknown, session?: string) {
   const req = new Request("http://test/api/" + path, {
     method: body === undefined ? "GET" : "POST",
@@ -13,21 +13,6 @@ async function call(path: string, body?: unknown, session?: string) {
   return handle(req, path.split("/"));
 }
 beforeAll(async () => {
-  process.env.SUPABASE_URL = base;
-  process.env.SUPABASE_SERVICE_ROLE_KEY = "local-test-key";
-  db = spawn(process.execPath, ["scripts/local-db.mjs"], {
-    env: { ...process.env, DB_PORT: "55442" },
-    stdio: "inherit",
-  });
-  for (let i = 0; i < 150; i++) {
-    if (
-      await fetch(base + "/health")
-        .then((r) => r.ok)
-        .catch(() => false)
-    )
-      break;
-    await new Promise((r) => setTimeout(r, 100));
-  }
   admin = await (
     await call("trips", {
       name: "Test",
@@ -44,9 +29,6 @@ beforeAll(async () => {
   member = await (
     await call("join", { code: admin.code, name: "Aman" })
   ).json();
-});
-afterAll(() => {
-  db?.kill();
 });
 it("shared invite always creates a new member even with an identical name", async () => {
   expect(member.memberId).not.toBe(admin.memberId);

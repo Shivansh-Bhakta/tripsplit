@@ -1,10 +1,11 @@
-import { afterAll, beforeAll, it, expect } from "vitest";
-import { spawn, type ChildProcess } from "node:child_process";
+import { beforeAll, it, expect } from "vitest";
+import { setupTestDatabase } from "./support/database";
 import { handle } from "../lib/server/dispatch";
 import type { Identity } from "../lib/server/identity";
 import type { Snapshot } from "../lib/types";
 import { dayIn } from "../lib/money";
-let db: ChildProcess, admin: Identity, member: Identity, trip: string;
+setupTestDatabase();
+let admin: Identity, member: Identity, trip: string;
 async function call(path: string, body?: unknown, actor = admin) {
   return handle(
     new Request("http://test/" + path, {
@@ -17,21 +18,6 @@ async function call(path: string, body?: unknown, actor = admin) {
 }
 const snap = async (): Promise<Snapshot> => (await call(trip)).json();
 beforeAll(async () => {
-  process.env.SUPABASE_URL = "http://127.0.0.1:55443";
-  process.env.SUPABASE_SERVICE_ROLE_KEY = "local-test-key";
-  db = spawn(process.execPath, ["scripts/local-db.mjs"], {
-    env: { ...process.env, DB_PORT: "55443" },
-    stdio: "inherit",
-  });
-  for (let i = 0; i < 150; i++) {
-    if (
-      await fetch(process.env.SUPABASE_URL + "/health")
-        .then((r) => r.ok)
-        .catch(() => false)
-    )
-      break;
-    await new Promise((r) => setTimeout(r, 100));
-  }
   const res = await call("demo", {});
   expect(res.status).toBe(200);
   admin = await res.json();
@@ -40,7 +26,6 @@ beforeAll(async () => {
     await call("join", { code: admin.code, name: "Late traveller" })
   ).json();
 });
-afterAll(() => db?.kill());
 it("serializes concurrent inserts and rejects stale row edits with the current row", async () => {
   const s = await snap(),
     anchor = s.stops[1],

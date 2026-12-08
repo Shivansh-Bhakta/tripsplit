@@ -115,7 +115,7 @@ npm run test:e2e
 npm run screenshots
 ```
 
-The browser suite starts its own local PostgreSQL adapter and production Next.js server. It captures evaluator screenshots from a disposable demo. Credentials and private recovery screens are excluded from screenshots. On Windows the suite also detects a standard Chrome installation.
+GitHub Actions runs typecheck, lint, unit and integration tests, the production build, and Chromium browser tests on changes to main and on pull requests. The browser suite starts its own local PostgreSQL adapter and production Next.js server. The screenshots command captures evaluator images from a disposable demo. Ordinary test runs leave the checked-in images untouched. Credentials and private recovery screens are excluded from screenshots. On Windows the suite also detects a standard Chrome installation.
 
 | Edge case | Verification |
 | --- | --- |
@@ -124,6 +124,10 @@ The browser suite starts its own local PostgreSQL adapter and production Next.js
 | Circular debt, independent zero groups, partial payment, large groups | tests/money.test.ts and tests/collaboration.test.ts |
 | 1,000 generated ledgers conserve shares, balances and payments | tests/money.test.ts |
 | Concurrent middle insertion, inherited leg mode, stale edit | tests/collaboration.test.ts |
+| Two open editors, keyboard conflict review, independent fields survive retry | tests/e2e/conflict.spec.ts |
+| Exact-split draft normalization, duplicate participants, member eligibility | tests/expense-draft.test.ts |
+| Minimum transfer count against an independent search on 192 ledgers | tests/settlement-optimality.test.ts |
+| Repeatable schema setup, row-level security and RPC execution permissions | tests/schema.test.ts |
 | Live route mode and expense visible to a second browser | tests/e2e/trip.spec.ts |
 | Non-admin restrictions, closing, backup admin and read-only report | tests/collaboration.test.ts |
 | Deletion, undo and excluded deleted costs | tests/collaboration.test.ts and tests/money.test.ts |

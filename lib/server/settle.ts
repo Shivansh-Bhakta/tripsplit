@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { analysis, dayIn, remaining, settlement } from "../money";
+import { analysis, tripAnalysis, dayIn, remaining, settlement } from "../money";
 import { rpc, ApiError } from "./db";
 import type { Expense, Payment, Snapshot } from "../types";
 export async function payment(t: string, h: string, input: unknown) {
@@ -18,12 +18,9 @@ export async function payment(t: string, h: string, input: unknown) {
       "The settlement changed. Refresh the plan.",
       409,
     );
-  const a = analysis(
-      s.members.map((m) => m.id),
-      s.expenses,
+  const a = tripAnalysis(
+      s,
       dayIn(s.trip.closed_at || new Date(), s.trip.timezone),
-      s.trip.start_date,
-      s.trip.end_date,
     ),
     plan = settlement(remaining(a.net, s.payments)),
     match = plan.find((x) => x.from === p.from && x.to === p.to);

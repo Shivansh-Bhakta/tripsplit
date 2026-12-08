@@ -1,5 +1,5 @@
 import { formatInTimeZone } from "date-fns-tz";
-import type { Expense, Member, Payment } from "../types";
+import type { Expense, Member, Snapshot } from "../types";
 export const categories = [
   "stay",
   "food",
@@ -176,74 +176,16 @@ export function analysis(
     perPersonDay: average(days * ids.length),
   };
 }
-export type Transfer = { from: string; to: string; amount: bigint };
-export function remaining(
-  nets: Record<string, bigint>,
-  payments: Pick<Payment, "from_member" | "to_member" | "amount_minor">[],
+export function tripAnalysis(
+  snapshot: Pick<Snapshot, "trip" | "expenses" | "members">,
+  today: string,
 ) {
-  const out = { ...nets };
-  for (const p of payments) {
-    out[p.from_member] += BigInt(p.amount_minor);
-    out[p.to_member] -= BigInt(p.amount_minor);
-  }
-  return out;
+  return analysis(
+    snapshot.members.map((member) => member.id),
+    snapshot.expenses,
+    today,
+    snapshot.trip.start_date,
+    snapshot.trip.end_date,
+  );
 }
-export function settlement(net: Record<string, bigint>): Transfer[] {
-  const ids = Object.keys(net)
-    .filter((id) => net[id] !== 0n)
-    .sort();
-  if (ids.reduce((s, id) => s + net[id], 0n) !== 0n)
-    throw Error("Unbalanced ledger.");
-  const groups: string[][] = [];
-  if (ids.length > 16) groups.push(ids);
-  else if (ids.length) {
-    // A zero prefix ends an independent group. Maximize the number of such prefixes over permutations.
-    const size = 1 << ids.length,
-      sums: bigint[] = Array(size).fill(0n),
-      score = new Uint8Array(size),
-      last = new Uint8Array(size);
-    for (let mask = 1; mask < size; mask++) {
-      const low = mask & -mask;
-      sums[mask] = sums[mask ^ low] + net[ids[31 - Math.clz32(low)]];
-      let best = -1;
-      for (let bits = mask; bits; bits &= bits - 1) {
-        const bit = bits & -bits,
-          prior = score[mask ^ bit];
-        if (prior > best) {
-          best = prior;
-          last[mask] = 31 - Math.clz32(bit);
-        }
-      }
-      score[mask] = best + (sums[mask] === 0n ? 1 : 0);
-    }
-    let group: string[] = [];
-    for (let mask = size - 1; mask; ) {
-      const i = last[mask];
-      group.push(ids[i]);
-      mask ^= 1 << i;
-      if (sums[mask] === 0n) {
-        groups.push(group);
-        group = [];
-      }
-    }
-  }
-  const out: Transfer[] = [];
-  for (const group of groups) {
-    const work = { ...net };
-    while (true) {
-      const sorted = group
-        .filter((id) => work[id] !== 0n)
-        .sort((a, b) =>
-          work[a] < work[b] ? -1 : work[a] > work[b] ? 1 : a.localeCompare(b),
-        );
-      if (!sorted.length) break;
-      const from = sorted[0],
-        to = sorted[sorted.length - 1],
-        amount = -work[from] < work[to] ? -work[from] : work[to];
-      work[from] += amount;
-      work[to] -= amount;
-      out.push({ from, to, amount });
-    }
-  }
-  return out;
-}
+export { remaining, settlement, type Transfer } from "./settlement";

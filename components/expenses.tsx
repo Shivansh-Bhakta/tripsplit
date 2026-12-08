@@ -1,4 +1,5 @@
 "use client";
+import { Sheet } from "./ui/sheet";
 import { useState, useEffect, useRef } from "react";
 import { Plus, ReceiptText, Pencil, Trash2, Search, X } from "lucide-react";
 import {
@@ -220,26 +221,22 @@ function ExpenseForm({
     };
   }, [amount, cur, id, selected]);
   return (
-    <div className="overlay">
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="expense-heading"
-        className="sheet"
-      >
-        <div className="section-head">
-          <h2 id="expense-heading">{e ? "Edit expense" : "Add expense"}</h2>
-          <button onClick={close} aria-label="Close expense form">
-            <X />
-          </button>
-        </div>
-        <form
-          onSubmit={async (ev) => {
-            ev.preventDefault();
-            const d = Object.fromEntries(new FormData(ev.currentTarget));
-            setBusy(true);
-            setErr("");
-            const ok = await mutate("expenses", {
+    <Sheet label={e ? "Edit expense" : "Add expense"} onDismiss={close}>
+      <div className="section-head">
+        <h2 id="expense-heading">{e ? "Edit expense" : "Add expense"}</h2>
+        <button onClick={close} aria-label="Close expense form">
+          <X />
+        </button>
+      </div>
+      <form
+        onSubmit={async (ev) => {
+          ev.preventDefault();
+          const d = Object.fromEntries(new FormData(ev.currentTarget));
+          setBusy(true);
+          setErr("");
+          const ok = await mutate(
+            "expenses",
+            {
               ...d,
               id,
               expected_version: e?.version || 0,
@@ -255,175 +252,175 @@ function ExpenseForm({
                   admin &&
                   !eligible(s.members.find((m) => m.id === id)!, date, zone),
               })),
-            });
-            setBusy(false);
-            if (ok) close();
-            else setErr("Expense was not saved. Review the message and retry.");
-          }}
-        >
+            },
+            setErr,
+          );
+          setBusy(false);
+          if (ok) close();
+        }}
+      >
+        <label>
+          Amount ({cur})
+          <input
+            required
+            inputMode="decimal"
+            placeholder="0.00"
+            className="amount"
+            value={amount}
+            onChange={(ev) => setAmount(ev.target.value)}
+          />
+        </label>
+        <label>
+          Title
+          <input
+            name="title"
+            required
+            maxLength={120}
+            defaultValue={e?.title}
+            placeholder="Dinner in Jaipur"
+          />
+        </label>
+        <div className="pair">
           <label>
-            Amount ({cur})
-            <input
-              required
-              inputMode="decimal"
-              placeholder="0.00"
-              className="amount"
-              value={amount}
-              onChange={(ev) => setAmount(ev.target.value)}
-            />
-          </label>
-          <label>
-            Title
-            <input
-              name="title"
-              required
-              maxLength={120}
-              defaultValue={e?.title}
-              placeholder="Dinner in Jaipur"
-            />
-          </label>
-          <div className="pair">
-            <label>
-              Category
-              <select name="category" defaultValue={e?.category || "food"}>
-                {categories.map((c) => (
-                  <option key={c}>{c}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Date
-              <input
-                type="date"
-                required
-                value={date}
-                min={s.trip.start_date}
-                max={s.trip.end_date}
-                onChange={(ev) => {
-                  setDate(ev.target.value);
-                  select(
-                    s.members
-                      .filter((m) => eligible(m, ev.target.value, zone))
-                      .map((m) => m.id),
-                  );
-                }}
-              />
-            </label>
-          </div>
-          <label>
-            Paid by
-            <select name="payer_id" defaultValue={e?.payer_id || s.me}>
-              {s.members.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
+            Category
+            <select name="category" defaultValue={e?.category || "food"}>
+              {categories.map((c) => (
+                <option key={c}>{c}</option>
               ))}
             </select>
           </label>
           <label>
-            Split type
-            <select
-              value={type}
-              onChange={(ev) => setType(ev.target.value as typeof type)}
-            >
-              <option value="equal">Equal split</option>
-              <option value="exact">Exact amounts</option>
-            </select>
+            Date
+            <input
+              type="date"
+              required
+              value={date}
+              min={s.trip.start_date}
+              max={s.trip.end_date}
+              onChange={(ev) => {
+                setDate(ev.target.value);
+                select(
+                  s.members
+                    .filter((m) => eligible(m, ev.target.value, zone))
+                    .map((m) => m.id),
+                );
+              }}
+            />
           </label>
-          <fieldset>
-            <legend>Participants</legend>
-            {s.members.map((m) => {
-              const ok = eligible(m, date, zone),
-                on = selected.includes(m.id);
-              return (
-                <div key={m.id} className="member-line">
-                  <label className="check">
+        </div>
+        <label>
+          Paid by
+          <select name="payer_id" defaultValue={e?.payer_id || s.me}>
+            {s.members.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Split type
+          <select
+            value={type}
+            onChange={(ev) => setType(ev.target.value as typeof type)}
+          >
+            <option value="equal">Equal split</option>
+            <option value="exact">Exact amounts</option>
+          </select>
+        </label>
+        <fieldset>
+          <legend>Participants</legend>
+          {s.members.map((m) => {
+            const ok = eligible(m, date, zone),
+              on = selected.includes(m.id);
+            return (
+              <div key={m.id} className="member-line">
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={on}
+                    disabled={!ok && !admin}
+                    onChange={() =>
+                      select(
+                        on
+                          ? selected.filter((v) => v !== m.id)
+                          : [...selected, m.id],
+                      )
+                    }
+                  />
+                  {m.name}{" "}
+                  {!ok && (
+                    <small>
+                      {admin ? "Include anyway · " : ""}Outside trip dates
+                    </small>
+                  )}
+                </label>
+                {on &&
+                  (type === "exact" ? (
                     <input
-                      type="checkbox"
-                      checked={on}
-                      disabled={!ok && !admin}
-                      onChange={() =>
-                        select(
-                          on
-                            ? selected.filter((v) => v !== m.id)
-                            : [...selected, m.id],
-                        )
+                      aria-label={"Share for " + m.name}
+                      inputMode="decimal"
+                      value={exact[m.id] || ""}
+                      onChange={(ev) =>
+                        setExact({ ...exact, [m.id]: ev.target.value })
                       }
                     />
-                    {m.name}{" "}
-                    {!ok && (
-                      <small>
-                        {admin ? "Include anyway · " : ""}Outside trip dates
-                      </small>
-                    )}
-                  </label>
-                  {on &&
-                    (type === "exact" ? (
-                      <input
-                        aria-label={"Share for " + m.name}
-                        inputMode="decimal"
-                        value={exact[m.id] || ""}
-                        onChange={(ev) =>
-                          setExact({ ...exact, [m.id]: ev.target.value })
-                        }
-                      />
-                    ) : (
-                      <span>{money(preview[m.id] || 0n, cur)}</span>
-                    ))}
-                </div>
-              );
-            })}
-          </fieldset>
-          {type === "exact" && (
-            <div className="row">
-              <span>Remaining {money(left, cur)}</span>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => {
-                  const last = selected.at(-1);
-                  if (last) {
-                    try {
-                      const x = minor(exact[last] || "0", cur) + left;
-                      if (x >= 0n)
-                        setExact({ ...exact, [last]: decimal(x, cur) });
-                    } catch {}
-                  }
-                }}
-              >
-                Fill remainder
-              </Button>
-            </div>
-          )}
-          <label className="check">
-            <input
-              type="checkbox"
-              name="fixed"
-              defaultChecked={e?.is_fixed_cost}
-            />
-            Fixed / pre-booked cost
+                  ) : (
+                    <span>{money(preview[m.id] || 0n, cur)}</span>
+                  ))}
+              </div>
+            );
+          })}
+        </fieldset>
+        {type === "exact" && (
+          <div className="row">
+            <span>Remaining {money(left, cur)}</span>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                const last = selected.at(-1);
+                if (last) {
+                  try {
+                    const x = minor(exact[last] || "0", cur) + left;
+                    if (x >= 0n)
+                      setExact({ ...exact, [last]: decimal(x, cur) });
+                  } catch {}
+                }
+              }}
+            >
+              Fill remainder
+            </Button>
+          </div>
+        )}
+        <label className="check">
+          <input
+            type="checkbox"
+            name="fixed"
+            defaultChecked={e?.is_fixed_cost}
+          />
+          Fixed / pre-booked cost
+        </label>
+        <details>
+          <summary>Notes and receipt</summary>
+          <label>
+            Notes
+            <textarea name="notes" defaultValue={e?.notes} />
           </label>
-          <details>
-            <summary>Notes and receipt</summary>
-            <label>
-              Notes
-              <textarea name="notes" defaultValue={e?.notes} />
-            </label>
-            <label>
-              Receipt URL
-              <input
-                name="receipt_url"
-                type="url"
-                defaultValue={e?.receipt_url || ""}
-              />
-            </label>
-          </details>
-          {err && <p role="alert">{err}</p>}
-          <Button disabled={busy || !selected.length}>
-            {busy ? "Saving…" : "Save expense"}
-          </Button>
-        </form>
-      </section>
-    </div>
+          <label>
+            Receipt URL
+            <input
+              name="receipt_url"
+              type="url"
+              defaultValue={e?.receipt_url || ""}
+            />
+          </label>
+        </details>
+        {err && <p role="alert">{err}</p>}
+        <Button disabled={busy || !selected.length}>
+          {busy ? "Saving…" : "Save expense"}
+        </Button>
+      </form>
+    </Sheet>
   );
 }

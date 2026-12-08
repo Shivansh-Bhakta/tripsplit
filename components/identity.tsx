@@ -1,4 +1,5 @@
 "use client";
+import { supportedCurrencies } from "@/lib/money/currencies";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -324,19 +325,7 @@ export function Start({
                   <label>
                     Base currency
                     <select name="currency">
-                      {[
-                        "INR",
-                        "USD",
-                        "EUR",
-                        "GBP",
-                        "JPY",
-                        "KWD",
-                        "AUD",
-                        "CAD",
-                        "CHF",
-                        "SGD",
-                        "AED",
-                      ].map((c) => (
+                      {supportedCurrencies.map((c) => (
                         <option key={c}>{c}</option>
                       ))}
                     </select>
