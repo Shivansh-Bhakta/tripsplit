@@ -4,6 +4,10 @@ A collaborative group trip planner for multi-stop routes, shared expenses, and e
 
 **Public deployment:** [Open TripSplit](https://tripsplit-three-woad.vercel.app/). **Local preview:** `http://127.0.0.1:3318` after running the preview command. [GitHub repository](https://github.com/Shivansh-Bhakta/tripsplit)
 
+## Demo video
+
+[Watch the TripSplit demo video on Google Drive](https://drive.google.com/file/d/1w45sp8O4gxvg_5pZIxLPSGLO1qLf6jgA/view?usp=sharing)
+
 ![TripSplit landing page](docs/screenshots/landing.png)
 
 ## Core features
